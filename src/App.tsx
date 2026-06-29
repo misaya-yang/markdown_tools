@@ -3,13 +3,11 @@ import {
   Clipboard,
   Copy,
   Download,
-  Eye,
   FileText,
   Loader2,
   Maximize2,
   Menu,
   Minus,
-  PanelLeft,
   PanelRightClose,
   PanelRightOpen,
   Plus,
@@ -18,6 +16,8 @@ import {
   RotateCcw,
   Save,
   Search,
+  Settings2,
+  SlidersHorizontal,
   Trash2,
   Upload,
   X,
@@ -43,22 +43,31 @@ import {
   downloadRenderedWord,
 } from "./exporters";
 import { sampleRecord } from "./sample";
-import { defaultSettings, readSettings, writeSettings } from "./settings";
+import {
+  defaultSettings,
+  normalizeSettings,
+  readSettings,
+  writeSettings,
+} from "./settings";
 import {
   cleanupRecords,
   clearRecords,
   deleteRecord,
   getRecords,
   saveRecord,
+  saveRecords,
 } from "./storage";
 import type {
+  CodeThemeChoice,
   FontChoice,
+  MarkLensBackup,
   MarkdownRecord,
   ReaderSettings,
   RetentionChoice,
   SourceMode,
   ThemeChoice,
   WidthChoice,
+  WorkspaceMode,
 } from "./types";
 import {
   countReadableTokens,
@@ -103,9 +112,27 @@ const retentionOptions: Array<{ value: RetentionChoice; label: string }> = [
   { value: "archive", label: "归档" },
 ];
 
+const codeThemeOptions: Array<{ value: CodeThemeChoice; label: string }> = [
+  { value: "auto", label: "跟随主题" },
+  { value: "quiet", label: "柔和" },
+  { value: "contrast", label: "高对比" },
+];
+
+const workspaceOptions: Array<{
+  value: WorkspaceMode;
+  label: string;
+  splitRatio: number;
+}> = [
+  { value: "source", label: "源码优先", splitRatio: 64 },
+  { value: "balanced", label: "均衡", splitRatio: 48 },
+  { value: "reading", label: "阅读优先", splitRatio: 34 },
+  { value: "preview", label: "仅阅读", splitRatio: 34 },
+];
+
 type ActiveExportKind = "pdf" | "word";
 type ExportExtension = "docx" | "html" | "pdf";
 type ZoomControlVariant = "panel" | "preview";
+type SaveMode = "smart" | "current" | "new";
 
 function buildRecord(
   base: MarkdownRecord | undefined,
@@ -135,6 +162,71 @@ function safeFileName(title: string, extension: string) {
     .replace(/\s+/g, "-")
     .slice(0, 72);
   return `${safe || "marklens-document"}.${extension}`;
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function normalizeBackupRecord(value: unknown): MarkdownRecord | null {
+  if (!isObject(value) || typeof value.content !== "string") return null;
+
+  const titleValue = typeof value.title === "string" ? value.title : "";
+  const fileName =
+    typeof value.fileName === "string" && value.fileName.trim()
+      ? value.fileName
+      : undefined;
+  const origin =
+    value.origin === "upload" || value.origin === "sample" ? value.origin : "paste";
+  const createdAt =
+    typeof value.createdAt === "number" && Number.isFinite(value.createdAt)
+      ? value.createdAt
+      : Date.now();
+  const updatedAt =
+    typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)
+      ? value.updatedAt
+      : createdAt;
+
+  return {
+    id:
+      typeof value.id === "string" && value.id.trim()
+        ? value.id
+        : createRecordId(),
+    title: titleValue.trim() || makeDocumentTitle(fileName, value.content),
+    content: value.content,
+    origin,
+    fileName,
+    createdAt,
+    updatedAt,
+    sizeBytes: estimateBytes(value.content),
+    wordCount: countReadableTokens(value.content),
+  };
+}
+
+function normalizeBackup(value: unknown): MarkLensBackup | null {
+  if (!isObject(value) || !Array.isArray(value.documents)) return null;
+
+  const documents = value.documents
+    .map(normalizeBackupRecord)
+    .filter((record): record is MarkdownRecord => record !== null);
+
+  return {
+    version: typeof value.version === "number" ? value.version : 1,
+    exportedAt:
+      typeof value.exportedAt === "string"
+        ? value.exportedAt
+        : new Date().toISOString(),
+    settings: normalizeSettings(
+      isObject(value.settings)
+        ? (value.settings as Partial<ReaderSettings>)
+        : defaultSettings,
+    ),
+    documents,
+  };
 }
 
 interface ZoomControlsProps {
@@ -167,6 +259,7 @@ function ZoomControls({ onChange, value, variant }: ZoomControlsProps) {
         <input
           aria-label={sliderLabel}
           data-testid={`${testIdPrefix}zoom-slider`}
+          name={`${testIdPrefix || "preview-"}zoom`}
           type="range"
           min="70"
           max="180"
@@ -211,19 +304,22 @@ function App() {
   const [status, setStatus] = useState("本地就绪");
   const [isDragging, setIsDragging] = useState(false);
   const [isReaderOpen, setIsReaderOpen] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [editorSplit, setEditorSplit] = useState(48);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeExport, setActiveExport] = useState<ActiveExportKind | null>(
     null,
   );
+  const [readerProgress, setReaderProgress] = useState(0);
   const [isPending, startTransition] = useTransition();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const backupInputRef = useRef<HTMLInputElement>(null);
   const previewScrollRef = useRef<HTMLDivElement>(null);
   const readerPanelBodyRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
   const deferredMarkdown = useDeferredValue(markdown);
   const previewZoom = settings.previewZoom;
+  const readerZoom = settings.readerZoom;
+  const isSidebarOpen = !settings.sidebarCollapsed;
 
   const stats = useMemo(() => {
     const bytes = estimateBytes(markdown);
@@ -241,7 +337,10 @@ function App() {
     if (!normalizedQuery) return records;
 
     return records.filter((record) => {
-      const haystack = `${record.title} ${record.fileName ?? ""}`.toLowerCase();
+      const haystack = `${record.title} ${record.fileName ?? ""} ${record.content.slice(
+        0,
+        6000,
+      )}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
   }, [query, records]);
@@ -266,15 +365,40 @@ function App() {
 
   const updatePreviewZoom = useCallback(
     (value: number) => {
-      const nextZoom = Math.min(180, Math.max(70, Math.round(value)));
+      const nextZoom = clamp(Math.round(value), 70, 180);
       applySettings({ previewZoom: nextZoom });
     },
     [applySettings],
   );
 
-  const updateEditorSplit = useCallback((value: number) => {
-    setEditorSplit(Math.min(72, Math.max(28, Math.round(value))));
-  }, []);
+  const updateReaderZoom = useCallback(
+    (value: number) => {
+      const nextZoom = clamp(Math.round(value), 70, 220);
+      applySettings({ readerZoom: nextZoom });
+    },
+    [applySettings],
+  );
+
+  const updateEditorSplit = useCallback(
+    (value: number) => {
+      applySettings({
+        splitRatio: clamp(Math.round(value), 28, 72),
+        workspaceMode: "balanced",
+      });
+    },
+    [applySettings],
+  );
+
+  const applyWorkspaceMode = useCallback(
+    (mode: WorkspaceMode) => {
+      const option = workspaceOptions.find((item) => item.value === mode);
+      applySettings({
+        workspaceMode: mode,
+        splitRatio: option?.splitRatio ?? settings.splitRatio,
+      });
+    },
+    [applySettings, settings.splitRatio],
+  );
 
   const updateEditorSplitFromPointer = useCallback(
     (clientX: number) => {
@@ -329,6 +453,7 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.dataset.font = settings.font;
+    document.documentElement.dataset.codeTheme = settings.codeTheme;
     writeSettings(settings);
   }, [settings]);
 
@@ -351,6 +476,21 @@ function App() {
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, [isReaderOpen]);
+
+  function updateReaderProgressFromScroll() {
+    const body = readerPanelBodyRef.current;
+    if (!body) return;
+
+    const scrollable = body.scrollHeight - body.clientHeight;
+    setReaderProgress(
+      scrollable <= 0 ? 100 : Math.round((body.scrollTop / scrollable) * 100),
+    );
+  }
+
+  function openReaderPanel() {
+    setReaderProgress(0);
+    setIsReaderOpen(true);
+  }
 
   useEffect(() => {
     let ignore = false;
@@ -376,15 +516,20 @@ function App() {
     };
   }, [refreshRecords, runCleanup]);
 
-  async function persistCurrent(origin: MarkdownRecord["origin"] = "paste") {
+  async function persistCurrent(
+    origin: MarkdownRecord["origin"] = "paste",
+    mode: SaveMode = "smart",
+  ) {
     if (!markdown.trim()) {
       setStatus("空文档未保存");
       return;
     }
 
-    const shouldCreateRecord =
-      activeRecord.id === "sample" || activeRecord.content !== markdown;
     const titleWasCarriedOver = title.trim() === activeRecord.title.trim();
+    const shouldCreateRecord =
+      mode === "new" ||
+      activeRecord.id === "sample" ||
+      (mode === "smart" && activeRecord.content !== markdown);
     const nextTitle =
       shouldCreateRecord && titleWasCarriedOver
         ? makeDocumentTitle(undefined, markdown)
@@ -401,6 +546,28 @@ function App() {
     await runCleanup("auto");
     await refreshRecords();
     setStatus(`${shouldCreateRecord ? "已新增" : "已保存"}：${nextRecord.title}`);
+  }
+
+  function createBlankDocument() {
+    const draft: MarkdownRecord = {
+      ...sampleRecord,
+      id: "sample",
+      title: "未命名文档",
+      content: "",
+      origin: "paste",
+      fileName: undefined,
+      updatedAt: Date.now(),
+      sizeBytes: 0,
+      wordCount: 0,
+    };
+
+    startTransition(() => {
+      setActiveRecord(draft);
+      setMarkdown("");
+      setTitle(draft.title);
+      setSourceMode("paste");
+      setStatus("已新建空文档");
+    });
   }
 
   async function loadRecord(record: MarkdownRecord) {
@@ -486,10 +653,16 @@ function App() {
   }
 
   function createExportContext(extension: ExportExtension) {
+    const effectiveZoom = isReaderOpen ? readerZoom : previewZoom;
+
     return {
+      codeTheme: settings.codeTheme,
       fileName: safeFileName(title, extension),
       font: settings.font,
-      previewZoom,
+      fontSize: settings.fontSize,
+      lineHeight: settings.lineHeight,
+      paragraphSpacing: settings.paragraphSpacing,
+      previewZoom: effectiveZoom,
       theme: settings.theme,
       title,
     };
@@ -548,6 +721,49 @@ function App() {
     }
   }
 
+  function exportBackup() {
+    const backup: MarkLensBackup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings,
+      documents: records,
+    };
+
+    downloadTextFile(
+      `marklens-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(backup, null, 2),
+      "application/json;charset=utf-8",
+    );
+    setStatus(`已导出 ${records.length} 篇历史备份`);
+  }
+
+  async function importBackupFile(file: File) {
+    const raw = await file.text();
+    const parsed = normalizeBackup(JSON.parse(raw));
+
+    if (!parsed || parsed.documents.length === 0) {
+      setStatus("备份文件无可导入文档");
+      return;
+    }
+
+    await saveRecords(parsed.documents);
+    applySettings(parsed.settings);
+    const nextRecords = await refreshRecords();
+    const latest = nextRecords[0] ?? parsed.documents[0];
+    setActiveRecord(latest);
+    setMarkdown(latest.content);
+    setTitle(latest.title);
+    setSourceMode(latest.origin === "upload" ? "upload" : "paste");
+    setStatus(`已导入 ${parsed.documents.length} 篇历史`);
+  }
+
+  function handleBackupInput(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    importBackupFile(file).catch(() => setStatus("备份导入失败"));
+    event.target.value = "";
+  }
+
   function updateMarkdown(value: string) {
     setMarkdown(value);
     if (activeRecord.id === "sample") {
@@ -555,14 +771,34 @@ function App() {
     }
   }
 
+  const readerWidth = settings.fitWidth ? "full" : settings.width;
+  const hasUnsavedChanges =
+    activeRecord.content !== markdown || activeRecord.title !== title;
+  const smartSaveCreatesRecord =
+    activeRecord.id === "sample" || activeRecord.content !== markdown;
+  const readerVars = {
+    "--reader-font-size": `${settings.fontSize}px`,
+    "--reader-line-height": settings.lineHeight,
+    "--reader-paragraph-spacing": `${settings.paragraphSpacing}px`,
+  } as CSSProperties;
+  const previewStyle = {
+    ...readerVars,
+    "--preview-zoom": previewZoom / 100,
+  } as CSSProperties;
+  const panelStyle = {
+    ...readerVars,
+    "--preview-zoom": readerZoom / 100,
+  } as CSSProperties;
   const workspaceStyle = {
-    "--editor-column": `${editorSplit}fr`,
-    "--preview-column": `${100 - editorSplit}fr`,
-    "--sidebar-width": isSidebarOpen ? "280px" : "64px",
+    "--editor-column": `${settings.splitRatio}fr`,
+    "--preview-column": `${100 - settings.splitRatio}fr`,
+    "--sidebar-width": isSidebarOpen ? "280px" : "56px",
   } as CSSProperties;
 
   return (
-    <div className={`app-shell ${isSidebarOpen ? "" : "sidebar-collapsed"}`}>
+    <div
+      className={`app-shell ${isSidebarOpen ? "" : "sidebar-collapsed"}`}
+    >
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">M↓</div>
@@ -572,33 +808,173 @@ function App() {
           </div>
         </div>
 
-        <div className="toolbar" aria-label="阅读设置">
+        <div className="toolbar" aria-label="文档工具栏">
           <div className="toolbar-group" aria-label="阅读外观">
-            <label className="control">
-              <Eye size={16} aria-hidden="true" />
-              <span>背景</span>
-              <select
-                aria-label="背景"
-                data-testid="theme-select"
-                value={settings.theme}
-                onChange={(event) =>
-                  applySettings({ theme: event.target.value as ThemeChoice })
-                }
-              >
-                {themeOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <button
+              className={`icon-button ${isSettingsOpen ? "is-active" : ""}`}
+              onClick={() => setIsSettingsOpen((current) => !current)}
+              title="打开阅读设置"
+              data-testid="reader-settings-button"
+            >
+              <SlidersHorizontal size={17} />
+              <span>阅读设置</span>
+            </button>
+          </div>
 
-            <label className="control">
-              <span>Aa</span>
+          <div className="toolbar-group layout-group" aria-label="布局">
+            <button
+              className="icon-only"
+              onClick={() =>
+                applySettings({ sidebarCollapsed: !settings.sidebarCollapsed })
+              }
+              title={isSidebarOpen ? "收起历史侧栏" : "展开历史侧栏"}
+              data-testid="sidebar-toggle-button"
+            >
+              {isSidebarOpen ? (
+                <PanelRightClose size={16} />
+              ) : (
+                <PanelRightOpen size={16} />
+              )}
+            </button>
+            {workspaceOptions.map((option) => (
+              <button
+                key={option.value}
+                className={`mode-button ${
+                  settings.workspaceMode === option.value ? "is-active" : ""
+                }`}
+                onClick={() => applyWorkspaceMode(option.value)}
+                title={option.label}
+                data-testid={`workspace-mode-${option.value}`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="toolbar-group" aria-label="导出">
+            <button className="icon-button" onClick={copyMarkdown} title="复制 Markdown">
+              <Copy size={17} />
+              <span>复制</span>
+            </button>
+            <details className="toolbar-menu">
+              <summary className="icon-button">
+                <Download size={17} />
+                <span>导出</span>
+              </summary>
+              <div className="menu-popover">
+                <button onClick={exportMarkdown} disabled={isExportBusy}>
+                  <Download size={16} />
+                  Markdown
+                </button>
+                <button onClick={exportHtml} disabled={isExportBusy}>
+                  <Download size={16} />
+                  渲染 HTML
+                </button>
+                <button
+                  onClick={exportPdf}
+                  data-testid="export-pdf-button"
+                  disabled={isExportBusy}
+                >
+                  {activeExport === "pdf" ? (
+                    <Loader2 className="spin" size={16} />
+                  ) : (
+                    <Download size={16} />
+                  )}
+                  渲染 PDF
+                </button>
+                <button
+                  onClick={exportWord}
+                  data-testid="export-word-button"
+                  disabled={isExportBusy}
+                >
+                  {activeExport === "word" ? (
+                    <Loader2 className="spin" size={16} />
+                  ) : (
+                    <FileText size={16} />
+                  )}
+                  Word (.docx)
+                </button>
+                <button onClick={() => window.print()} disabled={isExportBusy}>
+                  <Printer size={16} />
+                  打印
+                </button>
+              </div>
+            </details>
+            <details className="toolbar-menu">
+              <summary className="icon-only" title="更多">
+                <Settings2 size={17} />
+              </summary>
+              <div className="menu-popover">
+                <button onClick={exportBackup}>
+                  <Download size={16} />
+                  导出全部历史
+                </button>
+                <button onClick={() => backupInputRef.current?.click()}>
+                  <Upload size={16} />
+                  导入备份
+                </button>
+                <button onClick={() => runCleanup("manual")}>
+                  <RefreshCw size={16} />
+                  立即清理
+                </button>
+              </div>
+            </details>
+            <input
+              ref={backupInputRef}
+              className="visually-hidden"
+              type="file"
+              name="backup-file"
+              accept="application/json,.json"
+              onChange={handleBackupInput}
+            />
+          </div>
+        </div>
+      </header>
+
+      {isSettingsOpen ? (
+        <section
+          className="reader-settings-popover"
+          aria-label="阅读设置面板"
+          data-testid="reader-settings-panel"
+        >
+          <div className="settings-header">
+            <div>
+              <span>页面定制</span>
+              <strong>阅读设置</strong>
+            </div>
+            <button
+              className="icon-only"
+              onClick={() => setIsSettingsOpen(false)}
+              title="关闭阅读设置"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="settings-grid">
+            <div className="settings-field">
+              <span>主题</span>
+              <div className="theme-switcher" role="group" aria-label="主题">
+                {themeOptions.map((option) => (
+                  <button
+                    key={option.value}
+                    className={settings.theme === option.value ? "is-active" : ""}
+                    onClick={() => applySettings({ theme: option.value })}
+                    data-testid={`theme-${option.value}`}
+                  >
+                    <span className={`theme-swatch theme-${option.value}`} />
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="settings-field">
               <span>字体</span>
               <select
                 aria-label="字体"
                 data-testid="font-select"
+                name="reader-font"
                 value={settings.font}
                 onChange={(event) =>
                   applySettings({ font: event.target.value as FontChoice })
@@ -612,12 +988,12 @@ function App() {
               </select>
             </label>
 
-            <label className="control">
-              <PanelLeft size={16} aria-hidden="true" />
-              <span>宽度</span>
+            <label className="settings-field">
+              <span>正文宽度</span>
               <select
                 aria-label="阅读宽度"
                 data-testid="width-select"
+                name="reader-width"
                 value={settings.width}
                 onChange={(event) =>
                   applySettings({ width: event.target.value as WidthChoice })
@@ -630,73 +1006,128 @@ function App() {
                 ))}
               </select>
             </label>
+
+            <label className="settings-field">
+              <span>代码样式</span>
+              <select
+                aria-label="代码样式"
+                name="code-theme"
+                value={settings.codeTheme}
+                onChange={(event) =>
+                  applySettings({
+                    codeTheme: event.target.value as CodeThemeChoice,
+                  })
+                }
+              >
+                {codeThemeOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="settings-field range-field">
+              <span>字号 {settings.fontSize}px</span>
+              <input
+                type="range"
+                name="reader-font-size"
+                aria-label="正文字号"
+                min="14"
+                max="24"
+                step="1"
+                value={settings.fontSize}
+                onChange={(event) =>
+                  applySettings({ fontSize: Number(event.target.value) })
+                }
+              />
+            </label>
+
+            <label className="settings-field range-field">
+              <span>行高 {settings.lineHeight.toFixed(2)}</span>
+              <input
+                type="range"
+                name="reader-line-height"
+                aria-label="正文行高"
+                min="1.4"
+                max="2.2"
+                step="0.05"
+                value={settings.lineHeight}
+                onChange={(event) =>
+                  applySettings({ lineHeight: Number(event.target.value) })
+                }
+              />
+            </label>
+
+            <label className="settings-field range-field">
+              <span>段距 {settings.paragraphSpacing}px</span>
+              <input
+                type="range"
+                name="reader-paragraph-spacing"
+                aria-label="正文段距"
+                min="10"
+                max="32"
+                step="1"
+                value={settings.paragraphSpacing}
+                onChange={(event) =>
+                  applySettings({
+                    paragraphSpacing: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+
+            <label className="settings-field toggle-field">
+              <span>适配页面宽度</span>
+              <input
+                type="checkbox"
+                name="fit-width"
+                aria-label="适配页面宽度"
+                checked={settings.fitWidth}
+                onChange={(event) =>
+                  applySettings({ fitWidth: event.target.checked })
+                }
+              />
+            </label>
+
+            <div className="settings-field zoom-field">
+              <span>预览缩放</span>
+              <div className="settings-zoom-row">
+                <ZoomControls
+                  onChange={updatePreviewZoom}
+                  value={previewZoom}
+                  variant="preview"
+                />
+              </div>
+            </div>
+
+            <div className="settings-field zoom-field">
+              <span>阅读缩放</span>
+              <div className="settings-zoom-row">
+                <ZoomControls
+                  onChange={updateReaderZoom}
+                  value={readerZoom}
+                  variant="panel"
+                />
+              </div>
+            </div>
           </div>
 
-          <div className="toolbar-group" aria-label="文档操作">
-            <button className="icon-button" onClick={copyMarkdown} title="复制 Markdown">
-              <Copy size={17} />
-              <span>复制</span>
-            </button>
-            <button
-              className="icon-button"
-              onClick={exportMarkdown}
-              title="导出 Markdown"
-              disabled={isExportBusy}
-            >
-              <Download size={17} />
-              <span>MD</span>
-            </button>
-            <button
-              className="icon-button"
-              onClick={exportHtml}
-              title="导出渲染 HTML"
-              disabled={isExportBusy}
-            >
-              <Download size={17} />
-              <span>HTML</span>
-            </button>
-            <button
-              className="icon-button"
-              onClick={exportPdf}
-              title="导出渲染 PDF"
-              data-testid="export-pdf-button"
-              disabled={isExportBusy}
-            >
-              {activeExport === "pdf" ? (
-                <Loader2 className="spin" size={17} />
-              ) : (
-                <Download size={17} />
-              )}
-              <span>PDF</span>
-            </button>
-            <button
-              className="icon-button"
-              onClick={exportWord}
-              title="导出可编辑 Word"
-              data-testid="export-word-button"
-              disabled={isExportBusy}
-            >
-              {activeExport === "word" ? (
-                <Loader2 className="spin" size={17} />
-              ) : (
-                <FileText size={17} />
-              )}
-              <span>Word</span>
-            </button>
-            <button
-              className="icon-button"
-              onClick={() => window.print()}
-              title="打印或另存 PDF"
-              disabled={isExportBusy}
-            >
-              <Printer size={17} />
-              <span>打印</span>
-            </button>
-          </div>
-        </div>
-      </header>
+          <button
+            className="secondary-button"
+            onClick={() => applySettings(defaultSettings)}
+          >
+            <RotateCcw size={15} />
+            重置为默认
+          </button>
+        </section>
+      ) : null}
 
-      <main className="workspace" ref={workspaceRef} style={workspaceStyle}>
+      <main
+        className={`workspace mode-${settings.workspaceMode}`}
+        ref={workspaceRef}
+        style={workspaceStyle}
+      >
         <aside
           ref={sidebarRef}
           className={`sidebar ${isSidebarOpen ? "" : "is-collapsed"}`}
@@ -706,9 +1137,10 @@ function App() {
             <h2>{isSidebarOpen ? "历史" : "库"}</h2>
             <button
               className="icon-only"
-              onClick={() => setIsSidebarOpen((current) => !current)}
+              onClick={() =>
+                applySettings({ sidebarCollapsed: !settings.sidebarCollapsed })
+              }
               title={isSidebarOpen ? "收起历史侧栏" : "展开历史侧栏"}
-              data-testid="sidebar-toggle-button"
             >
               {isSidebarOpen ? (
                 <PanelRightClose size={16} />
@@ -724,6 +1156,7 @@ function App() {
                 <Search size={16} />
                 <input
                   data-testid="search-input"
+                  name="history-search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="搜索文档"
@@ -798,6 +1231,7 @@ function App() {
                   <select
                     aria-label="清理策略"
                     data-testid="retention-select"
+                    name="retention"
                     value={settings.retention}
                     onChange={(event) =>
                       applySettings({
@@ -822,7 +1256,7 @@ function App() {
             <div className="sidebar-rail">
               <button
                 className="icon-only"
-                onClick={() => setIsSidebarOpen(true)}
+                onClick={() => applySettings({ sidebarCollapsed: false })}
                 title="展开历史"
               >
                 <Menu size={17} />
@@ -853,18 +1287,49 @@ function App() {
           <div className="document-bar">
             <input
               data-testid="title-input"
+              name="document-title"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               aria-label="文档标题"
             />
+            <span className={`dirty-indicator ${hasUnsavedChanges ? "is-dirty" : ""}`}>
+              {hasUnsavedChanges ? "未保存" : "已同步"}
+            </span>
+            <button
+              className="icon-button compact-action"
+              onClick={createBlankDocument}
+              title="新建空文档"
+            >
+              <Plus size={16} />
+              <span>新建</span>
+            </button>
             <button
               className="save-button"
               data-testid="save-button"
-              onClick={() => persistCurrent(sourceMode)}
+              onClick={() => persistCurrent(sourceMode, "smart")}
               disabled={!markdown.trim()}
+              title={smartSaveCreatesRecord ? "保存为新文档" : "保存当前文档"}
             >
               <Save size={16} />
-              保存
+              {smartSaveCreatesRecord ? "保存为新文档" : "保存当前"}
+            </button>
+            <button
+              className="icon-button compact-action"
+              onClick={() => persistCurrent(sourceMode, "current")}
+              disabled={!markdown.trim() || activeRecord.id === "sample"}
+              title="覆盖当前历史文档"
+            >
+              <Save size={16} />
+              <span>更新当前</span>
+            </button>
+            <button
+              className="icon-button compact-action"
+              onClick={() => persistCurrent(sourceMode, "new")}
+              disabled={!markdown.trim()}
+              title="另存为新文档"
+            >
+              <FileText size={16} />
+              <span>另存为</span>
             </button>
           </div>
 
@@ -887,6 +1352,7 @@ function App() {
                 ref={fileInputRef}
                 data-testid="file-input"
                 type="file"
+                name="markdown-file"
                 accept=".md,.markdown,.txt,text/markdown,text/plain"
                 onChange={handleFileInput}
               />
@@ -896,6 +1362,7 @@ function App() {
           <textarea
             className="source-textarea"
             data-testid="source-textarea"
+            name="markdown-source"
             value={markdown}
             onChange={(event) => updateMarkdown(event.target.value)}
             spellCheck={false}
@@ -919,13 +1386,13 @@ function App() {
           aria-orientation="vertical"
           aria-valuemin={28}
           aria-valuemax={72}
-          aria-valuenow={editorSplit}
+          aria-valuenow={settings.splitRatio}
           data-testid="pane-resizer"
           tabIndex={0}
           onPointerDown={startPaneResize}
           onKeyDown={(event) => {
-            if (event.key === "ArrowLeft") updateEditorSplit(editorSplit - 4);
-            if (event.key === "ArrowRight") updateEditorSplit(editorSplit + 4);
+            if (event.key === "ArrowLeft") updateEditorSplit(settings.splitRatio - 4);
+            if (event.key === "ArrowRight") updateEditorSplit(settings.splitRatio + 4);
           }}
         />
 
@@ -943,7 +1410,7 @@ function App() {
               />
               <button
                 className="reader-open-button"
-                onClick={() => setIsReaderOpen(true)}
+                onClick={openReaderPanel}
                 title="打开独立阅读面板"
                 data-testid="open-reader-button"
               >
@@ -958,14 +1425,15 @@ function App() {
             className="preview-scroll"
             data-testid="preview-scroll"
             ref={previewScrollRef}
-            style={{ "--preview-zoom": previewZoom / 100 } as CSSProperties}
+            style={previewStyle}
           >
             <Suspense
               fallback={<div className="preview-loading">预览加载中</div>}
             >
               <MarkdownPreview
+                codeTheme={settings.codeTheme}
                 markdown={deferredMarkdown}
-                readerWidth={settings.width}
+                readerWidth={readerWidth}
               />
             </Suspense>
           </div>
@@ -987,9 +1455,10 @@ function App() {
                 <strong>{title}</strong>
               </div>
               <div className="reader-panel-actions">
+                <span className="reader-progress">{readerProgress}%</span>
                 <ZoomControls
-                  onChange={updatePreviewZoom}
-                  value={previewZoom}
+                  onChange={updateReaderZoom}
+                  value={readerZoom}
                   variant="panel"
                 />
                 <button
@@ -1044,14 +1513,16 @@ function App() {
               className="reader-panel-body"
               data-testid="reader-panel-body"
               ref={readerPanelBodyRef}
-              style={{ "--preview-zoom": previewZoom / 100 } as CSSProperties}
+              onScroll={updateReaderProgressFromScroll}
+              style={panelStyle}
             >
               <Suspense
                 fallback={<div className="preview-loading">阅读面板加载中</div>}
               >
                 <MarkdownPreview
+                  codeTheme={settings.codeTheme}
                   markdown={deferredMarkdown}
-                  readerWidth={settings.width}
+                  readerWidth={readerWidth}
                 />
               </Suspense>
             </div>

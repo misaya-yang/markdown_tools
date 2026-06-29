@@ -8,8 +8,12 @@ const WORD_BODY_FONT = "Microsoft YaHei";
 const WORD_CODE_FONT = "Courier New";
 
 interface RenderedExportContext {
+  codeTheme: string;
   fileName: string;
   font: string;
+  fontSize: number;
+  lineHeight: number;
+  paragraphSpacing: number;
   previewZoom: number;
   theme: string;
   title: string;
@@ -83,6 +87,11 @@ function getThemeTokens() {
     "--accent-strong",
     "--accent-soft",
     "--accent-ink",
+    "--link",
+    "--selection",
+    "--glass-bg",
+    "--glass-border",
+    "--glass-highlight",
   ]
     .map((name) => {
       const value = rootStyle.getPropertyValue(name).trim();
@@ -151,7 +160,9 @@ function createRenderedExportHtml(
   <main class="export-document">
     <article class="${escapeHtml(articleClassName(article))}" style="--preview-zoom: ${
       context.previewZoom / 100
-    }">
+    }; --reader-font-size: ${context.fontSize}px; --reader-line-height: ${
+      context.lineHeight
+    }; --reader-paragraph-spacing: ${context.paragraphSpacing}px;">
       ${article.innerHTML}
     </article>
   </main>
@@ -170,10 +181,16 @@ export function downloadRenderedHtml(
   );
 }
 
-function createArticleShell(article: HTMLElement, previewZoom: number) {
+function createArticleShell(article: HTMLElement, context: RenderedExportContext) {
   const shell = document.createElement("article");
   shell.className = articleClassName(article);
-  shell.style.setProperty("--preview-zoom", `${previewZoom / 100}`);
+  shell.style.setProperty("--preview-zoom", `${context.previewZoom / 100}`);
+  shell.style.setProperty("--reader-font-size", `${context.fontSize}px`);
+  shell.style.setProperty("--reader-line-height", `${context.lineHeight}`);
+  shell.style.setProperty(
+    "--reader-paragraph-spacing",
+    `${context.paragraphSpacing}px`,
+  );
   return shell;
 }
 
@@ -271,9 +288,14 @@ export async function downloadRenderedPdf(
   ]);
   await document.fonts?.ready;
 
-  const previewZoom = context.previewZoom;
   const measureArticle = article.cloneNode(true) as HTMLElement;
-  measureArticle.style.setProperty("--preview-zoom", `${previewZoom / 100}`);
+  measureArticle.style.setProperty("--preview-zoom", `${context.previewZoom / 100}`);
+  measureArticle.style.setProperty("--reader-font-size", `${context.fontSize}px`);
+  measureArticle.style.setProperty("--reader-line-height", `${context.lineHeight}`);
+  measureArticle.style.setProperty(
+    "--reader-paragraph-spacing",
+    `${context.paragraphSpacing}px`,
+  );
   const measureSurface = createExportSurface(
     "export-surface export-measure-surface",
     measureArticle,
@@ -287,12 +309,12 @@ export async function downloadRenderedPdf(
   const pageHeight = pdf.internal.pageSize.getHeight();
   const backgroundColor =
     getComputedStyle(document.documentElement)
-      .getPropertyValue("--app-bg")
+      .getPropertyValue("--paper")
       .trim() || "#ffffff";
 
   try {
     for (let index = 0; index < groups.length; index += 1) {
-      const pageArticle = createArticleShell(article, previewZoom);
+      const pageArticle = createArticleShell(article, context);
       for (const child of groups[index]) {
         pageArticle.append(child.cloneNode(true));
       }
@@ -345,6 +367,13 @@ function textFromElement(element: Element) {
     mathNode.replaceWith(document.createTextNode(text ? `$${text}$` : ""));
   });
   return (clone.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function wordBodyFontFor(font: string) {
+  if (font === "song") return "SimSun";
+  if (font === "serif") return "Georgia";
+  if (font === "mono") return WORD_CODE_FONT;
+  return WORD_BODY_FONT;
 }
 
 function extractDocBlocks(article: HTMLElement): DocBlock[] {
@@ -449,13 +478,15 @@ export async function downloadRenderedWord(
     }
   }
 
+  const wordBodyFont = wordBodyFontFor(context.font);
+
   function createTextRun(
     text: string,
     options?: { bold?: boolean; code?: boolean; italics?: boolean },
   ) {
     return new TextRun({
       bold: options?.bold,
-      font: options?.code ? WORD_CODE_FONT : WORD_BODY_FONT,
+      font: options?.code ? WORD_CODE_FONT : wordBodyFont,
       italics: options?.italics,
       size: options?.code ? 20 : 22,
       text,
@@ -563,7 +594,7 @@ export async function downloadRenderedWord(
       default: {
         document: {
           run: {
-            font: WORD_BODY_FONT,
+            font: wordBodyFont,
             size: 22,
           },
         },

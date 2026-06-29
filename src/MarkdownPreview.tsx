@@ -120,16 +120,18 @@ const sanitizeSchema: SanitizeSchema = {
 };
 
 interface MarkdownPreviewProps {
+  codeTheme: string;
   markdown: string;
   readerWidth: string;
 }
 
 export function MarkdownPreview({
+  codeTheme,
   markdown,
   readerWidth,
 }: MarkdownPreviewProps) {
   return (
-    <article className={`markdown-body reader-${readerWidth}`}>
+    <article className={`markdown-body reader-${readerWidth} code-${codeTheme}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[

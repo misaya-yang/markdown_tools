@@ -65,6 +65,26 @@ export async function saveRecord(record: MarkdownRecord): Promise<void> {
   }
 }
 
+export async function saveRecords(records: MarkdownRecord[]): Promise<void> {
+  if (records.length === 0) return;
+
+  const db = await openDatabase();
+
+  try {
+    const transaction = db.transaction(STORE_NAME, "readwrite");
+    const store = transaction.objectStore(STORE_NAME);
+    records.forEach((record) => store.put(record));
+
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
 export async function deleteRecord(id: string): Promise<void> {
   const db = await openDatabase();
 
