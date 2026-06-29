@@ -9,30 +9,30 @@
   --mono-font:
     "SFMono-Regular", "Cascadia Code", Menlo, Consolas, "Liberation Mono",
     monospace;
-  --app-bg: #f5f7f8;
-  --panel: #fbfcfc;
-  --paper: #ffffff;
-  --panel-soft: #eef3f2;
-  --ink: #111818;
-  --heading: #0e1a1a;
-  --code-bg: #edf2f1;
+  --app-bg: #eef3f1;
+  --panel: #f7f9f7;
+  --paper: #fbfcfa;
+  --panel-soft: #e6ece9;
+  --ink: #14201d;
+  --heading: #0f1a17;
+  --code-bg: #e1e9e5;
   --code-ink: #263635;
-  --muted: #5a6665;
-  --faint: #8a9694;
-  --border: #d9e1df;
-  --border-strong: #b8c6c2;
-  --accent: #2d766b;
-  --accent-strong: #15564d;
-  --accent-soft: #dcefeb;
+  --muted: #5b6863;
+  --faint: #87938e;
+  --border: #d0dad6;
+  --border-strong: #aebeb7;
+  --accent: #3b746b;
+  --accent-strong: #1d584f;
+  --accent-soft: #d9e8e3;
   --accent-ink: #ffffff;
-  --link: #276a62;
-  --selection: rgba(45, 118, 107, 0.22);
-  --glass-bg: rgba(251, 252, 252, 0.74);
+  --link: #31685f;
+  --selection: rgba(59, 116, 107, 0.18);
+  --glass-bg: rgba(247, 249, 247, 0.76);
   --glass-border: rgba(17, 24, 24, 0.12);
   --glass-highlight: rgba(255, 255, 255, 0.72);
   --danger: #a23b3b;
-  --shadow: 0 16px 36px rgba(15, 23, 42, 0.09);
-  --paper-shadow: 0 18px 44px rgba(35, 52, 72, 0.08);
+  --shadow: 0 16px 36px rgba(15, 23, 42, 0.08);
+  --paper-shadow: 0 18px 44px rgba(35, 52, 72, 0.07);
   --toolbar-height: 64px;
   --sidebar-width: 280px;
   --editor-column: 48fr;
@@ -42,56 +42,56 @@
 
 :root[data-theme="night"] {
   color-scheme: dark;
-  --app-bg: #101413;
-  --panel: #171d1b;
-  --paper: #131817;
-  --panel-soft: #202826;
-  --ink: #edf3f0;
-  --heading: #f7faf8;
-  --code-bg: #1f2926;
+  --app-bg: #101412;
+  --panel: #171d1a;
+  --paper: #151a18;
+  --panel-soft: #202722;
+  --ink: #e9efe9;
+  --heading: #f2f6f1;
+  --code-bg: #1c2521;
   --code-ink: #d9e5e1;
-  --muted: #b6c3bf;
-  --faint: #82918c;
-  --border: #2b3734;
-  --border-strong: #43524e;
-  --accent: #74d8bb;
-  --accent-strong: #b8f4dd;
-  --accent-soft: #183a33;
-  --accent-ink: #06231d;
-  --link: #8be8cd;
-  --selection: rgba(116, 216, 187, 0.26);
-  --glass-bg: rgba(23, 29, 27, 0.72);
-  --glass-border: rgba(237, 243, 240, 0.12);
-  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --muted: #a9b5ad;
+  --faint: #7c8b84;
+  --border: #29342f;
+  --border-strong: #43564d;
+  --accent: #75bda8;
+  --accent-strong: #a0dcc8;
+  --accent-soft: #18342f;
+  --accent-ink: #071f1a;
+  --link: #88cfbc;
+  --selection: rgba(117, 189, 168, 0.22);
+  --glass-bg: rgba(23, 29, 26, 0.74);
+  --glass-border: rgba(233, 239, 233, 0.12);
+  --glass-highlight: rgba(255, 255, 255, 0.07);
   --danger: #ff6b6b;
   --shadow: 0 20px 42px rgba(0, 0, 0, 0.38);
   --paper-shadow: 0 20px 52px rgba(0, 0, 0, 0.3);
 }
 
 :root[data-theme="sage"] {
-  --app-bg: #f1f3ea;
-  --panel: #fbfcf4;
-  --paper: #fffef7;
-  --panel-soft: #e8eddd;
-  --ink: #1f281f;
-  --heading: #1d2d23;
-  --code-bg: #e6ecdd;
+  --app-bg: #dbe4d3;
+  --panel: #e7ede0;
+  --paper: #eef2e5;
+  --panel-soft: #d4dfca;
+  --ink: #1f2a22;
+  --heading: #17231c;
+  --code-bg: #cedbc4;
   --code-ink: #2d3c31;
-  --muted: #586250;
-  --faint: #838b78;
-  --border: #d2dac9;
-  --border-strong: #afbaa3;
-  --accent: #597a5e;
-  --accent-strong: #36583d;
-  --accent-soft: #dfe8d7;
+  --muted: #52604d;
+  --faint: #788574;
+  --border: #bdcab3;
+  --border-strong: #98a98f;
+  --accent: #4f6b55;
+  --accent-strong: #334f39;
+  --accent-soft: #ccd9c3;
   --accent-ink: #ffffff;
-  --link: #476f50;
-  --selection: rgba(89, 122, 94, 0.24);
-  --glass-bg: rgba(251, 252, 244, 0.76);
-  --glass-border: rgba(31, 40, 31, 0.12);
-  --glass-highlight: rgba(255, 255, 255, 0.72);
-  --shadow: 0 16px 36px rgba(37, 57, 32, 0.1);
-  --paper-shadow: 0 18px 44px rgba(71, 77, 45, 0.1);
+  --link: #3d654a;
+  --selection: rgba(79, 107, 85, 0.2);
+  --glass-bg: rgba(231, 237, 224, 0.82);
+  --glass-border: rgba(31, 42, 34, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.42);
+  --shadow: 0 16px 36px rgba(35, 54, 31, 0.14);
+  --paper-shadow: 0 18px 44px rgba(63, 75, 49, 0.14);
 }
 
 :root[data-font="serif"] {
@@ -615,15 +615,15 @@ button:disabled {
 }
 
 .theme-day {
-  background: linear-gradient(90deg, #ffffff 0 58%, #dcefeb 58%);
+  background: linear-gradient(90deg, #fbfcfa 0 58%, #d9e8e3 58%);
 }
 
 .theme-night {
-  background: linear-gradient(90deg, #101413 0 58%, #74d8bb 58%);
+  background: linear-gradient(90deg, #151a18 0 58%, #75bda8 58%);
 }
 
 .theme-sage {
-  background: linear-gradient(90deg, #fffef7 0 58%, #dfe8d7 58%);
+  background: linear-gradient(90deg, #eef2e5 0 58%, #ccd9c3 58%);
 }
 
 .secondary-button {
