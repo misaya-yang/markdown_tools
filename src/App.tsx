@@ -3,6 +3,7 @@ import {
   Clipboard,
   Copy,
   Download,
+  Ellipsis,
   FileText,
   Leaf,
   Loader2,
@@ -130,12 +131,13 @@ const codeThemeOptions: Array<{ value: CodeThemeChoice; label: string }> = [
 const workspaceOptions: Array<{
   value: WorkspaceMode;
   label: string;
+  shortLabel: string;
   splitRatio: number;
 }> = [
-  { value: "source", label: "源码优先", splitRatio: 64 },
-  { value: "balanced", label: "均衡", splitRatio: 48 },
-  { value: "reading", label: "阅读优先", splitRatio: 34 },
-  { value: "preview", label: "仅阅读", splitRatio: 34 },
+  { value: "source", label: "源码优先", shortLabel: "编辑", splitRatio: 62 },
+  { value: "balanced", label: "均衡", shortLabel: "并排", splitRatio: 46 },
+  { value: "reading", label: "阅读优先", shortLabel: "阅读", splitRatio: 34 },
+  { value: "preview", label: "仅阅读", shortLabel: "专注", splitRatio: 34 },
 ];
 
 type ActiveExportKind = "pdf" | "word";
@@ -812,7 +814,6 @@ function App() {
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
             <span>M</span>
-            <span>↓</span>
           </div>
           <div>
             <h1>MarkLens</h1>
@@ -835,21 +836,17 @@ function App() {
                 title={`切换到${option.label}主题`}
               >
                 <ThemeIcon theme={option.value} />
-                <span>{option.label}</span>
+                <span className="visually-hidden">{option.label}</span>
               </button>
             ))}
-          </div>
-
-          <div className="toolbar-group" aria-label="阅读外观">
             <button
-              className={`icon-button ${isSettingsOpen ? "is-active" : ""}`}
+              className={`icon-only ${isSettingsOpen ? "is-active" : ""}`}
               onClick={() => setIsSettingsOpen((current) => !current)}
               title="打开阅读设置"
               data-testid="reader-settings-button"
               aria-expanded={isSettingsOpen}
             >
               <SlidersHorizontal size={17} />
-              <span>阅读设置</span>
             </button>
           </div>
 
@@ -878,22 +875,22 @@ function App() {
                 title={option.label}
                 data-testid={`workspace-mode-${option.value}`}
               >
-                {option.label}
+                {option.shortLabel}
               </button>
             ))}
           </div>
 
           <div className="toolbar-group" aria-label="导出">
-            <button className="icon-button" onClick={copyMarkdown} title="复制 Markdown">
-              <Copy size={17} />
-              <span>复制</span>
-            </button>
             <details className="toolbar-menu">
-              <summary className="icon-button">
+              <summary className="icon-button export-trigger">
                 <Download size={17} />
                 <span>导出</span>
               </summary>
               <div className="menu-popover">
+                <button onClick={copyMarkdown}>
+                  <Copy size={16} />
+                  复制 Markdown
+                </button>
                 <button onClick={exportMarkdown} disabled={isExportBusy}>
                   <Download size={16} />
                   Markdown
@@ -1329,12 +1326,12 @@ function App() {
               {hasUnsavedChanges ? "未保存" : "已同步"}
             </span>
             <button
-              className="icon-button compact-action"
+              className="icon-only compact-action"
               onClick={createBlankDocument}
               title="新建空文档"
+              aria-label="新建空文档"
             >
               <Plus size={16} />
-              <span>新建</span>
             </button>
             <button
               className="save-button"
@@ -1344,26 +1341,29 @@ function App() {
               title={smartSaveCreatesRecord ? "保存为新文档" : "保存当前文档"}
             >
               <Save size={16} />
-              {smartSaveCreatesRecord ? "保存为新文档" : "保存当前"}
+              保存
             </button>
-            <button
-              className="icon-button compact-action"
-              onClick={() => persistCurrent(sourceMode, "current")}
-              disabled={!markdown.trim() || activeRecord.id === "sample"}
-              title="覆盖当前历史文档"
-            >
-              <Save size={16} />
-              <span>更新当前</span>
-            </button>
-            <button
-              className="icon-button compact-action"
-              onClick={() => persistCurrent(sourceMode, "new")}
-              disabled={!markdown.trim()}
-              title="另存为新文档"
-            >
-              <FileText size={16} />
-              <span>另存为</span>
-            </button>
+            <details className="toolbar-menu document-actions-menu">
+              <summary className="icon-only" title="更多文档操作">
+                <Ellipsis size={17} />
+              </summary>
+              <div className="menu-popover">
+                <button
+                  onClick={() => persistCurrent(sourceMode, "current")}
+                  disabled={!markdown.trim() || activeRecord.id === "sample"}
+                >
+                  <Save size={16} />
+                  更新当前
+                </button>
+                <button
+                  onClick={() => persistCurrent(sourceMode, "new")}
+                  disabled={!markdown.trim()}
+                >
+                  <FileText size={16} />
+                  另存为
+                </button>
+              </div>
+            </details>
           </div>
 
           {sourceMode === "upload" ? (
@@ -1435,6 +1435,7 @@ function App() {
               <span>预览</span>
               {isPending ? <Loader2 className="spin" size={15} /> : <Check size={15} />}
             </div>
+            <small>{title}</small>
             <div className="preview-tools" aria-label="预览缩放和阅读面板">
               <ZoomControls
                 onChange={updatePreviewZoom}
@@ -1451,7 +1452,6 @@ function App() {
                 <span>阅读</span>
               </button>
             </div>
-            <small>{title}</small>
           </div>
 
           <div

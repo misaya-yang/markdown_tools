@@ -1,7 +1,7 @@
 import type { ReaderSettings } from "./types";
 
 const SETTINGS_KEY = "marklens-settings";
-const SETTINGS_VERSION = 2;
+const SETTINGS_VERSION = 3;
 
 export const defaultSettings: ReaderSettings = {
   settingsVersion: SETTINGS_VERSION,
@@ -16,9 +16,9 @@ export const defaultSettings: ReaderSettings = {
   paragraphSpacing: 18,
   codeTheme: "auto",
   fitWidth: false,
-  splitRatio: 48,
-  workspaceMode: "balanced",
-  sidebarCollapsed: false,
+  splitRatio: 34,
+  workspaceMode: "reading",
+  sidebarCollapsed: true,
 };
 
 function normalizeTheme(theme: unknown): ReaderSettings["theme"] {
@@ -73,6 +73,8 @@ export function normalizeSettings(
   value: Partial<ReaderSettings> | null | undefined,
 ): ReaderSettings {
   const parsed = value ?? {};
+  const useReadingFirstLayout =
+    typeof parsed.settingsVersion !== "number" || parsed.settingsVersion < 3;
 
   return {
     ...defaultSettings,
@@ -98,11 +100,17 @@ export function normalizeSettings(
     ),
     codeTheme: normalizeCodeTheme(parsed.codeTheme),
     fitWidth: Boolean(parsed.fitWidth),
-    splitRatio: Math.round(
-      clampNumber(parsed.splitRatio, defaultSettings.splitRatio, 28, 72),
-    ),
-    workspaceMode: normalizeWorkspaceMode(parsed.workspaceMode),
-    sidebarCollapsed: Boolean(parsed.sidebarCollapsed),
+    splitRatio: useReadingFirstLayout
+      ? defaultSettings.splitRatio
+      : Math.round(
+          clampNumber(parsed.splitRatio, defaultSettings.splitRatio, 28, 72),
+        ),
+    workspaceMode: useReadingFirstLayout
+      ? defaultSettings.workspaceMode
+      : normalizeWorkspaceMode(parsed.workspaceMode),
+    sidebarCollapsed: useReadingFirstLayout
+      ? defaultSettings.sidebarCollapsed
+      : Boolean(parsed.sidebarCollapsed),
   };
 }
 
