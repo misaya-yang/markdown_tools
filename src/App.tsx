@@ -4,10 +4,12 @@ import {
   Copy,
   Download,
   FileText,
+  Leaf,
   Loader2,
   Maximize2,
   Menu,
   Minus,
+  Moon,
   PanelRightClose,
   PanelRightOpen,
   Plus,
@@ -18,6 +20,7 @@ import {
   Search,
   Settings2,
   SlidersHorizontal,
+  Sun,
   Trash2,
   Upload,
   X,
@@ -87,10 +90,16 @@ const MarkdownPreview = lazy(() =>
 );
 
 const themeOptions: Array<{ value: ThemeChoice; label: string }> = [
-  { value: "day", label: "白天" },
+  { value: "day", label: "浅色" },
   { value: "night", label: "深色" },
   { value: "sage", label: "护眼" },
 ];
+
+function ThemeIcon({ theme }: { theme: ThemeChoice }) {
+  if (theme === "night") return <Moon size={15} />;
+  if (theme === "sage") return <Leaf size={15} />;
+  return <Sun size={15} />;
+}
 
 const fontOptions: Array<{ value: FontChoice; label: string }> = [
   { value: "system", label: "系统" },
@@ -801,20 +810,43 @@ function App() {
     >
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">M↓</div>
+          <div className="brand-mark" aria-hidden="true">
+            <span>M</span>
+            <span>↓</span>
+          </div>
           <div>
             <h1>MarkLens</h1>
-            <p>{status}</p>
+            <p role="status" aria-live="polite">
+              {status}
+            </p>
           </div>
         </div>
 
         <div className="toolbar" aria-label="文档工具栏">
+          <div className="toolbar-group theme-quick-switch" aria-label="阅读主题">
+            {themeOptions.map((option) => (
+              <button
+                key={option.value}
+                className={`theme-quick-button ${
+                  settings.theme === option.value ? "is-active" : ""
+                }`}
+                onClick={() => applySettings({ theme: option.value })}
+                aria-pressed={settings.theme === option.value}
+                title={`切换到${option.label}主题`}
+              >
+                <ThemeIcon theme={option.value} />
+                <span>{option.label}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="toolbar-group" aria-label="阅读外观">
             <button
               className={`icon-button ${isSettingsOpen ? "is-active" : ""}`}
               onClick={() => setIsSettingsOpen((current) => !current)}
               title="打开阅读设置"
               data-testid="reader-settings-button"
+              aria-expanded={isSettingsOpen}
             >
               <SlidersHorizontal size={17} />
               <span>阅读设置</span>
@@ -961,6 +993,7 @@ function App() {
                     className={settings.theme === option.value ? "is-active" : ""}
                     onClick={() => applySettings({ theme: option.value })}
                     data-testid={`theme-${option.value}`}
+                    aria-pressed={settings.theme === option.value}
                   >
                     <span className={`theme-swatch theme-${option.value}`} />
                     {option.label}
